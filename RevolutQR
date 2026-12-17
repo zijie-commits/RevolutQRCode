@@ -1,0 +1,1908 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Revolut Event QR Rotator — 5-Account Balancer</title>
+
+  <!-- Load Inter font for clean high-contrast legibility -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Load Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Load QRCode.js for crisp client-side QR rendering -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            canvas: '#090D16',
+            surface: '#111827',
+            surfaceElev: '#182234',
+            revolutBlue: '#0075EB',
+            revolutCyan: '#00C4FF',
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    /* Custom subtle glow and print-specific styling */
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #090D16;
+      color: #F8FAFC;
+    }
+
+    .qr-stage-glow {
+      box-shadow: 0 0 0 1px rgba(0, 196, 255, 0.16), 0 24px 60px -15px rgba(0, 117, 235, 0.28);
+    }
+
+    @media print {
+      body {
+        background: #ffffff !important;
+        color: #090d16 !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      .print-only-card {
+        box-shadow: none !important;
+        border: 2px solid #090d16 !important;
+        background: #ffffff !important;
+        color: #090d16 !important;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-canvas text-slate-100 antialiased selection:bg-revolutBlue/40 selection:text-white">
+
+  <!-- Toast / Status Banner Container (replaces native alert/confirm) -->
+  <div id="toastContainer" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full px-4 sm:px-0 pointer-events-none no-print"></div>
+
+  <!-- Top Event Navigation & Status Bar -->
+  <header class="border-b border-slate-800/90 bg-surface/80 backdrop-blur-md sticky top-0 z-30 no-print">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <!-- Custom Revolut-inspired geometric mark SVG -->
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-revolutBlue to-revolutCyan flex items-center justify-center shrink-0 shadow-md shadow-revolutBlue/30">
+          <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16 3h5v5" />
+            <path d="M4 20 21 3" />
+            <path d="M21 16v5h-5" />
+            <path d="M15 15l6 6" />
+            <path d="M4 4l5 5" />
+          </svg>
+        </div>
+        <div class="truncate">
+          <div class="flex items-center gap-2">
+            <h1 id="headerBrandTitle" class="text-base sm:text-lg font-bold tracking-tight text-white truncate">
+              Revolut Referral Invite
+            </h1>
+            <span id="backendModePill" class="hidden items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              Organizer Mode
+            </span>
+          </div>
+          <p id="headerBrandSubtitle" class="text-xs text-slate-400 truncate">
+            Taking you to your referral invitation link
+          </p>
+        </div>
+      </div>
+
+      <!-- Organizer-Only Quick Controls (Hidden in Customer View) -->
+      <div id="organizerHeaderControls" class="hidden items-center gap-2 sm:gap-3 shrink-0">
+        <div class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-surfaceElev border border-slate-700/80 text-xs">
+          <span class="text-slate-400">Scans:</span>
+          <span id="headerTotalScans" class="font-bold text-white tabular-nums">0</span>
+          <span class="text-slate-500">/</span>
+          <span id="headerTotalCap" class="font-semibold text-revolutCyan tabular-nums">50</span>
+        </div>
+
+        <button
+          id="openBackendModalBtn"
+          type="button"
+          class="px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-surfaceElev hover:bg-slate-700 text-revolutCyan border border-slate-700 transition cursor-pointer"
+        >
+          Shared Sync
+        </button>
+
+        <button
+          id="resetAllBtn"
+          type="button"
+          class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-rose-500/15 hover:bg-rose-500/25 active:scale-[0.99] text-rose-200 border border-rose-500/30 transition cursor-pointer"
+        >
+          Reset Counter
+        </button>
+
+        <button
+          id="lockOrganizerBtn"
+          type="button"
+          class="px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer"
+        >
+          Lock View
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Organizer-Only Shared Counter Setup Banner (Hidden in Customer View) -->
+  <div id="sharedSetupBanner" class="hidden max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 no-print">
+    <div class="rounded-2xl bg-surfaceElev/95 border border-revolutBlue/40 p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+      <div class="space-y-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="syncStatusBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+            Demo Shared Mode Active (Local Device Fallback)
+          </span>
+          <span class="text-xs text-slate-400">
+            Connect a free JSONBin.io Bin so all attendees' phones share one live scan counter.
+          </span>
+        </div>
+        <p id="syncDetailText" class="text-xs text-slate-300">
+          Currently running in Demo Shared Mode on this browser. For multi-phone live counting across your event, configure JSONBin.io credentials.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <label class="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-canvas border border-slate-700 text-xs font-semibold text-slate-200 cursor-pointer">
+          <input id="demoSharedModeToggle" type="checkbox" checked class="rounded accent-revolutBlue w-4 h-4 cursor-pointer" />
+          <span>Demo Shared Mode</span>
+        </label>
+        <button
+          id="bannerConfigureSyncBtn"
+          type="button"
+          class="px-3.5 py-2 rounded-xl text-xs font-bold bg-revolutBlue hover:bg-blue-500 text-white transition cursor-pointer"
+        >
+          Configure JSONBin.io
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Responsive Layout -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-8">
+
+    <!-- Clean Customer-Facing Referral Redirect Card (Default View) -->
+    <section id="customerRedirectCard" aria-label="Revolut Referral Redirect" class="max-w-xl mx-auto bg-surface border border-slate-800 rounded-3xl p-6 sm:p-8 qr-stage-glow text-center space-y-6">
+      <div class="space-y-2">
+        <span id="customerStatusBadge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-revolutBlue/15 text-revolutCyan border border-revolutBlue/30">
+          Preparing Invitation
+        </span>
+        <h2 id="customerHeadline" class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+          Continue to Revolut Referral
+        </h2>
+        <p id="customerSubtext" class="text-sm text-slate-300 leading-relaxed">
+          We are routing you to an active Revolut Business referral invitation. If your browser does not redirect automatically, use the button below.
+        </p>
+      </div>
+
+      <div class="space-y-3">
+        <a
+          id="openReferralLinkBtn"
+          href="https://revolut.com/referral/?referral-code=REP1EVENT!account=1"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="w-full py-4 px-6 rounded-2xl font-bold text-sm sm:text-base bg-gradient-to-r from-revolutBlue to-cyan-500 hover:from-blue-500 hover:to-cyan-400 active:scale-[0.99] text-white shadow-lg shadow-revolutBlue/30 transition flex items-center justify-center gap-2 text-center"
+        >
+          <span>Continue to Revolut</span>
+          <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+            <polyline points="15 3 21 3 21 9" />
+            <line x1="10" y1="14" x2="21" y2="3" />
+          </svg>
+        </a>
+
+        <div class="flex flex-wrap items-center justify-center gap-4 text-xs text-slate-400">
+          <span id="customerCountdownLabel" class="tabular-nums">Redirecting shortly...</span>
+          <button
+            id="cancelRedirectBtn"
+            type="button"
+            class="underline hover:text-revolutCyan transition cursor-pointer no-print"
+          >
+            Pause auto-redirect
+          </button>
+        </div>
+      </div>
+
+      <div id="customerFallbackNotice" class="hidden p-4 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs leading-relaxed text-left">
+        No valid referral link is currently active. Please ask an event host at the booth for a direct referral link.
+      </div>
+    </section>
+
+    <!-- Organizer-Only Operations & Flyer QR Section (Hidden Until Unlocked) -->
+    <div id="organizerWorkspace" class="hidden space-y-8 no-print">
+
+      <!-- Organizer Active Route & Controls Card -->
+      <section aria-label="Organizer Active Route Controls" class="bg-surface border border-slate-800 rounded-3xl p-5 sm:p-7">
+        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-5 border-b border-slate-800/90">
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span id="activeSlotBadge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-revolutBlue/20 text-revolutCyan border border-revolutBlue/40">
+                Scan #1 · Rep 1 of 5
+              </span>
+              <span id="redirectCountdownBadge" class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 tabular-nums">
+                Auto-Redirect Ready
+              </span>
+            </div>
+            <h2 id="activeAccountName" class="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+              Rep 1 — Account A
+            </h2>
+            <p id="redirectStatusText" class="text-xs sm:text-sm text-slate-300">
+              Sequence follows Rep 1 → 2 → 3 → 4 → 5 → 1 while skipping capped reps.
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+            <label class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl bg-surfaceElev border border-slate-700 text-xs sm:text-sm font-semibold text-slate-200 cursor-pointer">
+              <input id="autoRedirectToggle" type="checkbox" checked class="rounded accent-revolutBlue w-4 h-4 cursor-pointer" />
+              <span>Auto-Redirect</span>
+            </label>
+            <span id="activeCapPill" class="px-3.5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold bg-slate-800 text-slate-200 border border-slate-700 tabular-nums">
+              0 / 10 Referrals
+            </span>
+          </div>
+        </div>
+
+        <div class="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+          <div class="lg:col-span-8 bg-canvas/95 border border-slate-800 rounded-2xl p-4">
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <span class="text-[11px] uppercase tracking-wider font-semibold text-slate-400">
+                Current Target Referral URL
+              </span>
+              <button
+                id="copyActiveUrlBtn"
+                type="button"
+                class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer"
+              >
+                Copy Link
+              </button>
+            </div>
+            <p id="activeReferralUrl" class="text-xs sm:text-sm font-mono text-revolutCyan break-all">
+              https://revolut.com/referral/?referral-code=REP1EVENT!account=1
+            </p>
+          </div>
+
+          <div class="lg:col-span-4 space-y-2.5">
+            <button
+              id="simulateScanBtn"
+              type="button"
+              class="w-full py-3 px-4 rounded-2xl font-bold text-sm bg-surfaceElev hover:bg-slate-700 text-white border border-slate-600 transition flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <svg class="w-4 h-4 text-revolutCyan shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                <path d="M3 3v5h5" />
+                <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                <path d="M16 16h5v5" />
+              </svg>
+              <span>Advance to Next Scan</span>
+            </button>
+            <div class="flex items-center justify-between text-xs text-slate-400 px-1">
+              <span>Next: <strong id="nextRepPreviewLabel" class="text-slate-200">Rep 2 — Account B</strong></span>
+              <button
+                id="logScanCurrentBtn"
+                type="button"
+                class="underline hover:text-revolutCyan transition cursor-pointer"
+              >
+                +1 current rep
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Live 5-Rep Rotation Board & Static Main Flyer QR -->
+      <section aria-label="Organizer Rotation Board and Flyer QR" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+        <!-- Left: All 5 Reps Counter & Queue Status -->
+        <div class="lg:col-span-7 bg-surface border border-slate-800 rounded-3xl p-5 sm:p-6">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-lg sm:text-xl font-bold text-white">5-Link Rotation &amp; Caps</h2>
+              <p class="text-xs text-slate-400">Tap any slot to manually switch active referral link (pauses auto-redirect)</p>
+            </div>
+            <span id="rotationModeBadge" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-revolutBlue/15 text-revolutCyan border border-revolutBlue/30">
+              1→2→3→4→5 Loop
+            </span>
+          </div>
+
+          <div id="accountsProgressList" class="space-y-3"></div>
+
+          <div id="allCappedBanner" class="hidden mt-4 p-4 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs leading-relaxed space-y-1">
+            <p class="font-bold text-amber-300 text-sm">Overflow Warning: All 5 Referral Slots Reached Their Cap</p>
+            <p>
+              Every slot has hit its configured max referral limit. Visitors are still routed sequentially as an overflow fallback—increase caps or reset counters below to restore capped balancing.
+            </p>
+          </div>
+        </div>
+
+        <!-- Right: Single Static Main QR Code for Printing on Flyers -->
+        <div class="lg:col-span-5 bg-surface border border-slate-800 rounded-3xl p-5 sm:p-6 flex flex-col justify-between print-only-card">
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <h2 class="text-lg sm:text-xl font-bold text-white">Static Main Flyer QR</h2>
+              <span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-revolutCyan/15 text-revolutCyan border border-revolutCyan/30">
+                Clean Public QR
+              </span>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-400 mb-3">
+              Print this single QR code on all event flyers. It points to the clean public page URL without organizer parameters.
+            </p>
+
+            <!-- Live URL Warning Banner if hosted on local/preview/sandbox/blob/file URL -->
+            <div id="urlEnvironmentWarning" class="hidden mb-4 p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs leading-relaxed no-print">
+              <strong class="font-bold text-rose-300 block mb-0.5">Warning: Non-Public / Preview URL Detected</strong>
+              <span>Phones scanning a QR code with a local, preview, blob, or sandbox address may fail with a page access error. Host this file on a public HTTPS URL and enter that live URL below before printing flyers.</span>
+            </div>
+
+            <div class="mb-4 no-print">
+              <label for="rotaterHostUrlInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                Public Flyer Page URL
+              </label>
+              <div class="flex gap-2">
+                <input
+                  id="rotaterHostUrlInput"
+                  type="url"
+                  placeholder="https://go.yourdomain.com/event-qr/"
+                  class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-canvas border border-slate-700 focus:border-revolutCyan focus:outline-none text-xs sm:text-sm text-white"
+                />
+                <button
+                  id="useCurrentOriginBtn"
+                  type="button"
+                  class="shrink-0 px-3 py-2 rounded-xl text-xs font-semibold bg-surfaceElev hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer"
+                >
+                  Use Clean URL
+                </button>
+              </div>
+            </div>
+
+            <!-- Static QR Card -->
+            <div class="flex flex-col items-center justify-center p-5 rounded-2xl bg-white text-slate-900 border border-slate-200">
+              <div id="flyerQrContainer" class="flex items-center justify-center min-w-[180px] min-h-[180px]"></div>
+              <p class="mt-3 text-xs font-bold uppercase tracking-wider text-slate-800 text-center">
+                Revolut Referral · Scan to Begin
+              </p>
+              <p id="flyerUrlCaption" class="mt-1 text-[11px] font-mono text-slate-500 break-all text-center max-w-xs"></p>
+            </div>
+          </div>
+
+          <div class="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-2 no-print">
+            <button
+              id="downloadQrPngBtn"
+              type="button"
+              class="py-2.5 px-3 rounded-xl text-xs font-bold bg-revolutBlue hover:bg-blue-500 text-white transition cursor-pointer"
+            >
+              Download PNG
+            </button>
+            <button
+              id="downloadQrSvgBtn"
+              type="button"
+              class="py-2.5 px-3 rounded-xl text-xs font-bold bg-surfaceElev hover:bg-slate-700 text-revolutCyan border border-slate-700 transition cursor-pointer"
+            >
+              Download SVG
+            </button>
+            <button
+              id="printFlyerBtn"
+              type="button"
+              class="py-2.5 px-3 rounded-xl text-xs font-semibold bg-surfaceElev hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer"
+            >
+              Print Flyer
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Configuration Panel for 5 Revolut Referral Accounts & Organizer Passcode -->
+      <section aria-label="Account Configuration Panel" class="bg-surface border border-slate-800 rounded-3xl p-5 sm:p-7 no-print">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-5 border-b border-slate-800">
+          <div>
+            <h2 class="text-xl font-bold text-white">Manage 5 Revolut Referral Links &amp; Passcode</h2>
+            <p class="text-xs sm:text-sm text-slate-400 mt-0.5">
+              Switch referral links anytime, adjust caps (default 10), or update your organizer unlock passcode.
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5">
+            <button
+              id="setAllCap10Btn"
+              type="button"
+              class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-surfaceElev hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer"
+            >
+              Set All Caps to 10
+            </button>
+            <button
+              id="openBackendModalBtnSecondary"
+              type="button"
+              class="px-3.5 py-2 rounded-xl text-xs font-bold bg-revolutBlue/20 hover:bg-revolutBlue/30 text-revolutCyan border border-revolutBlue/40 transition cursor-pointer"
+            >
+              JSONBin.io Shared Backend
+            </button>
+          </div>
+        </div>
+
+        <!-- Organizer Passcode Update Row -->
+        <div class="mt-5 p-4 rounded-2xl bg-canvas/80 border border-slate-800 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div class="flex-1 max-w-sm">
+            <label for="organizerPasscodeInput" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+              Organizer Unlock Passcode
+            </label>
+            <input
+              id="organizerPasscodeInput"
+              type="text"
+              placeholder="e.g. 2026 or revolut"
+              class="w-full px-3 py-2 rounded-xl bg-surface border border-slate-700 focus:border-revolutCyan focus:outline-none text-sm font-mono text-white"
+            />
+          </div>
+          <button
+            id="savePasscodeBtn"
+            type="button"
+            class="px-4 py-2 rounded-xl text-xs font-bold bg-surfaceElev hover:bg-slate-700 text-revolutCyan border border-slate-700 transition cursor-pointer shrink-0"
+          >
+            Update Passcode
+          </button>
+        </div>
+
+        <div id="configRowsContainer" class="mt-4 grid grid-cols-1 gap-4"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Discreet Footer with Organizer Access Link -->
+  <footer class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-8 pt-2 text-center no-print">
+    <div class="inline-flex items-center gap-3 text-xs text-slate-500">
+      <span>Revolut Referral Redirect</span>
+      <span>·</span>
+      <button
+        id="openPasscodeModalBtn"
+        type="button"
+        class="text-slate-500 hover:text-slate-300 underline underline-offset-2 transition cursor-pointer"
+      >
+        Organizer Access
+      </button>
+    </div>
+  </footer>
+
+  <!-- Organizer Passcode Unlock Modal -->
+  <div id="passcodeModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4 no-print" role="dialog" aria-modal="true" aria-labelledby="passcodeModalTitle">
+    <div class="w-full max-w-sm rounded-3xl bg-surface border border-slate-700 p-5 sm:p-6 shadow-2xl space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h3 id="passcodeModalTitle" class="text-lg font-bold text-white">
+            Organizer Access
+          </h3>
+          <p class="text-xs text-slate-400 mt-1">
+            Enter your organizer passcode to manage referral links, caps, shared sync, and flyer QR exports.
+          </p>
+        </div>
+        <button
+          id="closePasscodeModalBtn"
+          type="button"
+          class="p-2 rounded-xl bg-surfaceElev hover:bg-slate-700 text-slate-300 text-xs font-bold transition cursor-pointer"
+          aria-label="Close passcode dialog"
+        >
+          ✕
+        </button>
+      </div>
+
+      <form id="passcodeForm" class="space-y-3.5">
+        <div>
+          <label for="passcodeAttemptInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">
+            Passcode
+          </label>
+          <input
+            id="passcodeAttemptInput"
+            type="password"
+            autocomplete="current-password"
+            placeholder="Enter passcode (default: 2026)"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-slate-700 focus:border-revolutCyan focus:outline-none text-sm text-white"
+          />
+        </div>
+        <p id="passcodeErrorMsg" class="hidden text-xs text-rose-300 font-medium">
+          Incorrect passcode. Please try again.
+        </p>
+        <button
+          type="submit"
+          class="w-full py-2.5 px-4 rounded-xl text-sm font-bold bg-revolutBlue hover:bg-blue-500 text-white transition cursor-pointer"
+        >
+          Unlock Organizer View
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- JSONBin.io / Shared Backend Configuration Modal -->
+  <div id="backendModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4 no-print" role="dialog" aria-modal="true" aria-labelledby="backendModalTitle">
+    <div class="w-full max-w-lg rounded-3xl bg-surface border border-slate-700 p-5 sm:p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h3 id="backendModalTitle" class="text-lg sm:text-xl font-bold text-white">
+            Shared Counter Backend (JSONBin.io)
+          </h3>
+          <p class="text-xs text-slate-400 mt-1">
+            Sync scan counts across every attendee's phone and staff device in real time, or use Demo Shared Mode locally.
+          </p>
+        </div>
+        <button
+          id="closeBackendModalBtn"
+          type="button"
+          class="p-2 rounded-xl bg-surfaceElev hover:bg-slate-700 text-slate-300 text-xs font-bold transition cursor-pointer"
+          aria-label="Close modal"
+        >
+          ✕
+        </button>
+      </div>
+
+      <div class="p-3.5 rounded-2xl bg-canvas border border-slate-800 space-y-2 text-xs text-slate-300">
+        <p class="font-bold text-revolutCyan">Quick JSONBin.io Setup:</p>
+        <ol class="list-decimal list-inside space-y-1 text-slate-400">
+          <li>Create a free account on <strong class="text-slate-200">jsonbin.io</strong> and create a new Bin with <code class="text-revolutCyan">{"totalScans":0,"scans":[0,0,0,0,0]}</code>.</li>
+          <li>Copy your <strong class="text-slate-200">Bin ID</strong> and <strong class="text-slate-200">X-Master-Key</strong> into the fields below.</li>
+          <li>Save settings—every new scan will read and update the shared bin across devices.</li>
+        </ol>
+      </div>
+
+      <div class="space-y-3.5">
+        <div>
+          <label for="jsonbinIdInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">
+            JSONBin.io Bin ID
+          </label>
+          <input
+            id="jsonbinIdInput"
+            type="text"
+            placeholder="e.g. 674abc123def456789012345"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-slate-700 focus:border-revolutCyan focus:outline-none text-sm font-mono text-white"
+          />
+        </div>
+
+        <div>
+          <label for="jsonbinKeyInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">
+            JSONBin.io X-Master-Key
+          </label>
+          <input
+            id="jsonbinKeyInput"
+            type="password"
+            placeholder="$2a$10$..."
+            class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-slate-700 focus:border-revolutCyan focus:outline-none text-sm font-mono text-white"
+          />
+        </div>
+
+        <label class="flex items-center justify-between gap-3 p-3 rounded-2xl bg-canvas border border-slate-800 cursor-pointer">
+          <div>
+            <p class="text-xs sm:text-sm font-semibold text-white">Demo Shared Mode (Browser Fallback)</p>
+            <p class="text-xs text-slate-400">Keeps rotation and counters working immediately if JSONBin is unconfigured or offline.</p>
+          </div>
+          <input id="modalDemoSharedToggle" type="checkbox" checked class="rounded accent-revolutBlue w-4 h-4 cursor-pointer shrink-0" />
+        </label>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-slate-800">
+        <button
+          id="testJsonbinBtn"
+          type="button"
+          class="px-4 py-2.5 rounded-xl text-xs font-semibold bg-surfaceElev hover:bg-slate-700 text-revolutCyan border border-slate-700 transition cursor-pointer"
+        >
+          Test Connection
+        </button>
+        <button
+          id="saveBackendConfigBtn"
+          type="button"
+          class="px-4 py-2.5 rounded-xl text-xs font-bold bg-revolutBlue hover:bg-blue-500 text-white transition cursor-pointer"
+        >
+          Save Shared Backend
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * Revolut Event QR Redirector & 5-Rep Referral Rotator
+     * Supports JSONBin.io shared counter backend with automatic fallback to localStorage
+     * and an immediate "Demo Shared Mode" so it works out of the box.
+     */
+    (function () {
+      "use strict";
+
+      const DEFAULT_CAP = 10;
+      const REDIRECT_DELAY_SECONDS = 2;
+      const DEFAULT_PASSCODE = "2026";
+      const STORAGE_KEY = "revolut_event_qr_rotator_v2";
+      const JSONBIN_BASE_URL = "https://api.jsonbin.io/v3/b";
+
+      const DEFAULT_ACCOUNTS = [
+        {
+          id: 1,
+          name: "Rep 1 — Account A",
+          referralInput: "https://revolut.com/referral/?referral-code=REP1EVENT!account=1",
+          scans: 0,
+          maxCap: DEFAULT_CAP,
+        },
+        {
+          id: 2,
+          name: "Rep 2 — Account B",
+          referralInput: "https://revolut.com/referral/?referral-code=REP2EVENT!account=2",
+          scans: 0,
+          maxCap: DEFAULT_CAP,
+        },
+        {
+          id: 3,
+          name: "Rep 3 — Account C",
+          referralInput: "https://revolut.com/referral/?referral-code=REP3EVENT!account=3",
+          scans: 0,
+          maxCap: DEFAULT_CAP,
+        },
+        {
+          id: 4,
+          name: "Rep 4 — Account D",
+          referralInput: "https://revolut.com/referral/?referral-code=REP4EVENT!account=4",
+          scans: 0,
+          maxCap: DEFAULT_CAP,
+        },
+        {
+          id: 5,
+          name: "Rep 5 — Account E",
+          referralInput: "https://revolut.com/referral/?referral-code=REP5EVENT!account=5",
+          scans: 0,
+          maxCap: DEFAULT_CAP,
+        },
+      ];
+
+      const state = {
+        activeIndex: 0,
+        totalScans: 0,
+        autoRedirect: true,
+        redirectPaused: false,
+        countdownRemaining: REDIRECT_DELAY_SECONDS,
+        demoSharedMode: true,
+        jsonbinBinId: "",
+        jsonbinMasterKey: "",
+        backendConnected: false,
+        rotaterUrl: "",
+        organizerUnlocked: false,
+        passcode: DEFAULT_PASSCODE,
+        accounts: DEFAULT_ACCOUNTS.map((a) => ({ ...a })),
+      };
+
+      let countdownTimerId = null;
+
+      const dom = {
+        toastContainer: document.getElementById("toastContainer"),
+        headerBrandTitle: document.getElementById("headerBrandTitle"),
+        headerBrandSubtitle: document.getElementById("headerBrandSubtitle"),
+        backendModePill: document.getElementById("backendModePill"),
+        organizerHeaderControls: document.getElementById("organizerHeaderControls"),
+        headerTotalScans: document.getElementById("headerTotalScans"),
+        headerTotalCap: document.getElementById("headerTotalCap"),
+        openBackendModalBtn: document.getElementById("openBackendModalBtn"),
+        openBackendModalBtnSecondary: document.getElementById("openBackendModalBtnSecondary"),
+        resetAllBtn: document.getElementById("resetAllBtn"),
+        lockOrganizerBtn: document.getElementById("lockOrganizerBtn"),
+        sharedSetupBanner: document.getElementById("sharedSetupBanner"),
+        syncStatusBadge: document.getElementById("syncStatusBadge"),
+        syncDetailText: document.getElementById("syncDetailText"),
+        demoSharedModeToggle: document.getElementById("demoSharedModeToggle"),
+        bannerConfigureSyncBtn: document.getElementById("bannerConfigureSyncBtn"),
+        customerRedirectCard: document.getElementById("customerRedirectCard"),
+        customerStatusBadge: document.getElementById("customerStatusBadge"),
+        customerHeadline: document.getElementById("customerHeadline"),
+        customerSubtext: document.getElementById("customerSubtext"),
+        customerCountdownLabel: document.getElementById("customerCountdownLabel"),
+        customerFallbackNotice: document.getElementById("customerFallbackNotice"),
+        organizerWorkspace: document.getElementById("organizerWorkspace"),
+        activeSlotBadge: document.getElementById("activeSlotBadge"),
+        redirectCountdownBadge: document.getElementById("redirectCountdownBadge"),
+        activeAccountName: document.getElementById("activeAccountName"),
+        redirectStatusText: document.getElementById("redirectStatusText"),
+        autoRedirectToggle: document.getElementById("autoRedirectToggle"),
+        cancelRedirectBtn: document.getElementById("cancelRedirectBtn"),
+        activeCapPill: document.getElementById("activeCapPill"),
+        activeReferralUrl: document.getElementById("activeReferralUrl"),
+        copyActiveUrlBtn: document.getElementById("copyActiveUrlBtn"),
+        openReferralLinkBtn: document.getElementById("openReferralLinkBtn"),
+        simulateScanBtn: document.getElementById("simulateScanBtn"),
+        nextRepPreviewLabel: document.getElementById("nextRepPreviewLabel"),
+        logScanCurrentBtn: document.getElementById("logScanCurrentBtn"),
+        accountsProgressList: document.getElementById("accountsProgressList"),
+        allCappedBanner: document.getElementById("allCappedBanner"),
+        setAllCap10Btn: document.getElementById("setAllCap10Btn"),
+        organizerPasscodeInput: document.getElementById("organizerPasscodeInput"),
+        savePasscodeBtn: document.getElementById("savePasscodeBtn"),
+        configRowsContainer: document.getElementById("configRowsContainer"),
+        openPasscodeModalBtn: document.getElementById("openPasscodeModalBtn"),
+        passcodeModal: document.getElementById("passcodeModal"),
+        closePasscodeModalBtn: document.getElementById("closePasscodeModalBtn"),
+        passcodeForm: document.getElementById("passcodeForm"),
+        passcodeAttemptInput: document.getElementById("passcodeAttemptInput"),
+        passcodeErrorMsg: document.getElementById("passcodeErrorMsg"),
+        urlEnvironmentWarning: document.getElementById("urlEnvironmentWarning"),
+        rotaterHostUrlInput: document.getElementById("rotaterHostUrlInput"),
+        useCurrentOriginBtn: document.getElementById("useCurrentOriginBtn"),
+        flyerQrContainer: document.getElementById("flyerQrContainer"),
+        flyerUrlCaption: document.getElementById("flyerUrlCaption"),
+        downloadQrPngBtn: document.getElementById("downloadQrPngBtn"),
+        downloadQrSvgBtn: document.getElementById("downloadQrSvgBtn"),
+        printFlyerBtn: document.getElementById("printFlyerBtn"),
+        backendModal: document.getElementById("backendModal"),
+        closeBackendModalBtn: document.getElementById("closeBackendModalBtn"),
+        jsonbinIdInput: document.getElementById("jsonbinIdInput"),
+        jsonbinKeyInput: document.getElementById("jsonbinKeyInput"),
+        modalDemoSharedToggle: document.getElementById("modalDemoSharedToggle"),
+        testJsonbinBtn: document.getElementById("testJsonbinBtn"),
+        saveBackendConfigBtn: document.getElementById("saveBackendConfigBtn"),
+      };
+
+      function getCleanPublicUrl() {
+        try {
+          const parsed = new URL(window.location.href);
+          parsed.searchParams.delete("admin");
+          const clean = parsed.toString();
+          return clean || window.location.href || "";
+        } catch (err) {
+          return (window.location.href || "").replace(/[?&]admin=1\b/gi, "");
+        }
+      }
+
+      function saveLocalState() {
+        try {
+          const payload = {
+            activeIndex: state.activeIndex,
+            totalScans: state.totalScans,
+            autoRedirect: state.autoRedirect,
+            demoSharedMode: state.demoSharedMode,
+            jsonbinBinId: state.jsonbinBinId,
+            jsonbinMasterKey: state.jsonbinMasterKey,
+            rotaterUrl: state.rotaterUrl,
+            passcode: state.passcode,
+            accounts: state.accounts,
+          };
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+        } catch (err) {
+          console.warn("Unable to save local state:", err);
+        }
+      }
+
+      function loadLocalState() {
+        try {
+          const raw = window.localStorage.getItem(STORAGE_KEY);
+          if (!raw) return;
+          const parsed = JSON.parse(raw);
+          if (typeof parsed.activeIndex === "number") {
+            state.activeIndex = Math.max(0, Math.min(4, parsed.activeIndex));
+          }
+          if (typeof parsed.totalScans === "number") {
+            state.totalScans = Math.max(0, parsed.totalScans);
+          }
+          if (typeof parsed.autoRedirect === "boolean") {
+            state.autoRedirect = parsed.autoRedirect;
+          }
+          if (typeof parsed.demoSharedMode === "boolean") {
+            state.demoSharedMode = parsed.demoSharedMode;
+          }
+          if (typeof parsed.jsonbinBinId === "string") {
+            state.jsonbinBinId = parsed.jsonbinBinId.trim();
+          }
+          if (typeof parsed.jsonbinMasterKey === "string") {
+            state.jsonbinMasterKey = parsed.jsonbinMasterKey.trim();
+          }
+          if (typeof parsed.rotaterUrl === "string" && parsed.rotaterUrl.trim()) {
+            state.rotaterUrl = parsed.rotaterUrl.trim();
+          }
+          if (typeof parsed.passcode === "string" && parsed.passcode.trim()) {
+            state.passcode = parsed.passcode.trim();
+          }
+          if (Array.isArray(parsed.accounts) && parsed.accounts.length === 5) {
+            state.accounts = parsed.accounts.map((acc, idx) => ({
+              id: idx + 1,
+              name: typeof acc.name === "string" ? acc.name : DEFAULT_ACCOUNTS[idx].name,
+              referralInput:
+                typeof acc.referralInput === "string"
+                  ? acc.referralInput
+                  : DEFAULT_ACCOUNTS[idx].referralInput,
+              scans: Math.max(0, Number(acc.scans) || 0),
+              maxCap: Math.max(1, Number(acc.maxCap) || DEFAULT_CAP),
+            }));
+          }
+        } catch (err) {
+          console.warn("Unable to load local state:", err);
+        }
+      }
+
+      function showToast(message, type = "info") {
+        try {
+          const palette = {
+            info: "bg-slate-800 border-revolutCyan/50 text-white",
+            success: "bg-emerald-950/95 border-emerald-500/50 text-emerald-100",
+            warn: "bg-amber-950/95 border-amber-500/50 text-amber-100",
+          };
+          const toast = document.createElement("div");
+          toast.className = `pointer-events-auto px-4 py-3 rounded-2xl border shadow-xl text-xs sm:text-sm font-medium transition-all duration-200 ${palette[type] || palette.info}`;
+          toast.textContent = message;
+          dom.toastContainer.appendChild(toast);
+
+          setTimeout(() => {
+            toast.style.opacity = "0";
+            toast.style.transform = "translateY(-6px)";
+            setTimeout(() => toast.remove(), 220);
+          }, 2800);
+        } catch (err) {
+          console.error("Toast error:", err);
+        }
+      }
+
+      function copyToClipboard(text, successMsg) {
+        try {
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+            navigator.clipboard.writeText(text).then(
+              () => showToast(successMsg, "success"),
+              () => fallbackExecCopy(text, successMsg)
+            );
+          } else {
+            fallbackExecCopy(text, successMsg);
+          }
+        } catch (err) {
+          fallbackExecCopy(text, successMsg);
+        }
+      }
+
+      function fallbackExecCopy(text, successMsg) {
+        const tempInput = document.createElement("textarea");
+        tempInput.value = text;
+        tempInput.setAttribute("readonly", "");
+        tempInput.style.position = "fixed";
+        tempInput.style.opacity = "0";
+        document.body.appendChild(tempInput);
+        tempInput.select();
+        document.execCommand("copy");
+        document.body.removeChild(tempInput);
+        showToast(successMsg, "success");
+      }
+
+      function resolveReferralUrl(rawInput) {
+        const trimmed = (rawInput || "").trim();
+        if (!trimmed) return "";
+        if (/^https?:\/\//i.test(trimmed)) return trimmed;
+        return `https://revolut.com/referral/?referral-code=${encodeURIComponent(trimmed)}`;
+      }
+
+      function hasAnyValidReferralUrl() {
+        return state.accounts.some((acc) => /^https?:\/\//i.test(resolveReferralUrl(acc.referralInput)));
+      }
+
+      function isNonPublicOrPreviewUrl(urlStr) {
+        const lower = (urlStr || "").trim().toLowerCase();
+        if (!lower) return true;
+        return (
+          lower.startsWith("file://") ||
+          lower.startsWith("blob:") ||
+          lower.startsWith("data:") ||
+          lower.includes("localhost") ||
+          lower.includes("127.0.0.1") ||
+          lower.includes("0.0.0.0") ||
+          lower.includes("webcontainer") ||
+          lower.includes("stackblitz") ||
+          lower.includes("codesandbox") ||
+          lower.includes("usercontent.goog") ||
+          !lower.startsWith("https://")
+        );
+      }
+
+      function isRepUnderCap(rep) {
+        const cap = Math.max(0, Number(rep.maxCap) || 0);
+        return (Number(rep.scans) || 0) < cap;
+      }
+
+      function allRepsAtCap() {
+        return state.accounts.every((rep) => !isRepUnderCap(rep));
+      }
+
+      /**
+       * Selects the target rep index for a given 1-based scan number (1, 2, 3, 4, 5, 6...).
+       * Scan 1 -> index 0 (Rep 1), Scan 2 -> index 1 (Rep 2), ..., Scan 6 -> index 0 (Rep 1).
+       * Skips capped reps when at least one rep is below cap; falls back sequentially if all are capped.
+       */
+      function pickRepIndexForScanNumber(scanNumber) {
+        const count = state.accounts.length;
+        const baseIndex = (((Math.max(1, scanNumber) - 1) % count) + count) % count;
+
+        if (allRepsAtCap()) {
+          return baseIndex;
+        }
+
+        for (let offset = 0; offset < count; offset++) {
+          const candidate = (baseIndex + offset) % count;
+          if (isRepUnderCap(state.accounts[candidate])) {
+            return candidate;
+          }
+        }
+        return baseIndex;
+      }
+
+      function getNextScanPreviewIndex() {
+        return pickRepIndexForScanNumber(state.totalScans + 1);
+      }
+
+      /**
+       * JSONBin.io Shared Counter Helpers
+       */
+      function hasJsonbinCredentials() {
+        return Boolean(state.jsonbinBinId && state.jsonbinMasterKey);
+      }
+
+      async function fetchJsonbinRecord() {
+        const res = await fetch(`${JSONBIN_BASE_URL}/${encodeURIComponent(state.jsonbinBinId)}/latest`, {
+          method: "GET",
+          headers: {
+            "X-Master-Key": state.jsonbinMasterKey,
+            "X-Bin-Meta": "false",
+          },
+        });
+        if (!res.ok) {
+          throw new Error(`JSONBin GET failed (${res.status})`);
+        }
+        return await res.json();
+      }
+
+      async function writeJsonbinRecord(recordObj) {
+        const res = await fetch(`${JSONBIN_BASE_URL}/${encodeURIComponent(state.jsonbinBinId)}`, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Master-Key": state.jsonbinMasterKey,
+          },
+          body: JSON.stringify(recordObj),
+        });
+        if (!res.ok) {
+          throw new Error(`JSONBin PUT failed (${res.status})`);
+        }
+        return await res.json();
+      }
+
+      /**
+       * Advances the event scan counter by 1 (either via JSONBin.io or local/demo shared mode)
+       * and assigns the referral to the appropriate rep in 1..5 rotation.
+       */
+      async function recordEventScanAndSelectRep(options = { countTowardRep: true, announce: false }) {
+        if (hasJsonbinCredentials()) {
+          try {
+            const remoteData = await fetchJsonbinRecord();
+            const currentRemoteTotal = Math.max(0, Number(remoteData.totalScans) || 0);
+            const nextScanNumber = currentRemoteTotal + 1;
+            const remoteScansArr = Array.isArray(remoteData.scans) && remoteData.scans.length === 5
+              ? remoteData.scans.map((n) => Math.max(0, Number(n) || 0))
+              : state.accounts.map((a) => Math.max(0, Number(a.scans) || 0));
+
+            state.totalScans = nextScanNumber;
+            state.accounts.forEach((acc, i) => {
+              acc.scans = remoteScansArr[i] ?? acc.scans;
+            });
+
+            const chosenIdx = pickRepIndexForScanNumber(nextScanNumber);
+            state.activeIndex = chosenIdx;
+
+            if (options.countTowardRep) {
+              state.accounts[chosenIdx].scans += 1;
+            }
+
+            await writeJsonbinRecord({
+              totalScans: state.totalScans,
+              scans: state.accounts.map((a) => a.scans),
+              activeIndex: state.activeIndex,
+              updatedAt: new Date().toISOString(),
+            });
+
+            state.backendConnected = true;
+            saveLocalState();
+            if (options.announce) {
+              showToast(`Scan #${state.totalScans} → ${state.accounts[chosenIdx].name} (Synced via JSONBin)`, "success");
+            }
+            return;
+          } catch (err) {
+            console.warn("JSONBin sync failed, falling back to local/demo counter:", err);
+            state.backendConnected = false;
+            if (options.announce) {
+              showToast("JSONBin unreachable — used local fallback counter.", "warn");
+            }
+          }
+        } else {
+          state.backendConnected = false;
+        }
+
+        // Demo Shared Mode / Local Fallback path
+        state.totalScans += 1;
+        const chosenIdx = pickRepIndexForScanNumber(state.totalScans);
+        state.activeIndex = chosenIdx;
+        if (options.countTowardRep) {
+          state.accounts[chosenIdx].scans += 1;
+        }
+        saveLocalState();
+
+        if (options.announce) {
+          showToast(`Scan #${state.totalScans} → ${state.accounts[chosenIdx].name}`, "success");
+        }
+      }
+
+      async function syncCountsToBackendIfConfigured() {
+        if (!hasJsonbinCredentials()) return;
+        try {
+          await writeJsonbinRecord({
+            totalScans: state.totalScans,
+            scans: state.accounts.map((a) => a.scans),
+            activeIndex: state.activeIndex,
+            updatedAt: new Date().toISOString(),
+          });
+          state.backendConnected = true;
+        } catch (err) {
+          console.warn("Background sync to JSONBin failed:", err);
+          state.backendConnected = false;
+        }
+      }
+
+      /**
+       * Auto-Redirect Countdown Controller
+       */
+      function stopCountdown() {
+        if (countdownTimerId !== null) {
+          clearInterval(countdownTimerId);
+          countdownTimerId = null;
+        }
+      }
+
+      function startCountdownIfEnabled() {
+        stopCountdown();
+
+        const activeRep = state.accounts[state.activeIndex];
+        const targetUrl = resolveReferralUrl(activeRep && activeRep.referralInput);
+
+        if (!state.autoRedirect || state.redirectPaused || !/^https?:\/\//i.test(targetUrl)) {
+          renderCountdownBadge();
+          return;
+        }
+
+        state.countdownRemaining = REDIRECT_DELAY_SECONDS;
+        renderCountdownBadge();
+
+        countdownTimerId = setInterval(() => {
+          state.countdownRemaining -= 1;
+          renderCountdownBadge();
+
+          if (state.countdownRemaining <= 0) {
+            stopCountdown();
+            try {
+              window.location.assign(targetUrl);
+            } catch (err) {
+              console.warn("Auto-redirect navigation failed:", err);
+            }
+          }
+        }, 1000);
+      }
+
+      function renderCountdownBadge() {
+        const activeRep = state.accounts[state.activeIndex];
+        const resolvedUrl = resolveReferralUrl(activeRep && activeRep.referralInput);
+        const hasValidUrl = /^https?:\/\//i.test(resolvedUrl);
+
+        if (!hasValidUrl) {
+          dom.redirectCountdownBadge.textContent = "No Valid Link";
+          dom.customerStatusBadge.textContent = "Link Unavailable";
+          dom.customerCountdownLabel.textContent = "Awaiting valid referral link";
+          dom.cancelRedirectBtn.textContent = "Auto-redirect paused";
+          return;
+        }
+
+        if (!state.autoRedirect) {
+          dom.redirectCountdownBadge.textContent = "Auto-Redirect OFF";
+          dom.customerStatusBadge.textContent = "Ready to Open";
+          dom.customerCountdownLabel.textContent = "Tap above to open your referral invitation";
+          dom.cancelRedirectBtn.textContent = "Enable auto-redirect";
+          return;
+        }
+        if (state.redirectPaused) {
+          dom.redirectCountdownBadge.textContent = "Countdown Paused";
+          dom.customerStatusBadge.textContent = "Redirect Paused";
+          dom.customerCountdownLabel.textContent = "Automatic redirect paused";
+          dom.cancelRedirectBtn.textContent = "Resume auto-redirect";
+          return;
+        }
+
+        const secs = Math.max(0, state.countdownRemaining);
+        dom.redirectCountdownBadge.textContent = `Redirecting in ${secs}s...`;
+        dom.customerStatusBadge.textContent = "Redirecting Automatically";
+        dom.customerCountdownLabel.textContent = `Opening Revolut in ${secs}s...`;
+        dom.cancelRedirectBtn.textContent = "Pause auto-redirect";
+        dom.openReferralLinkBtn.href = resolvedUrl;
+      }
+        if (state.redirectPaused) {
+      function renderModeVisibility() {
+        const unlocked = Boolean(state.organizerUnlocked);
+
+        dom.organizerHeaderControls.classList.toggle("hidden", !unlocked);
+        dom.organizerHeaderControls.classList.toggle("flex", unlocked);
+        dom.sharedSetupBanner.classList.toggle("hidden", !unlocked);
+        dom.organizerWorkspace.classList.toggle("hidden", !unlocked);
+        dom.backendModePill.classList.toggle("hidden", !unlocked);
+        dom.backendModePill.classList.toggle("inline-flex", unlocked);
+
+        if (unlocked) {
+          dom.headerBrandTitle.textContent = "Organizer Referral Manager";
+          dom.headerBrandSubtitle.textContent = "Manage 5 referral links, caps, shared counter sync & flyer QR";
+          dom.openPasscodeModalBtn.textContent = "Organizer Unlocked";
+        } else {
+          dom.headerBrandTitle.textContent = "Revolut Referral Invite";
+          dom.headerBrandSubtitle.textContent = "Taking you to your referral invitation link";
+          dom.openPasscodeModalBtn.textContent = "Organizer Access";
+        }
+      }
+
+      function renderLiveStageAndBoard() {
+        const activeAccount = state.accounts[state.activeIndex] || state.accounts[0];
+        const resolvedUrl = resolveReferralUrl(activeAccount && activeAccount.referralInput);
+        const hasValidUrl = /^https?:\/\//i.test(resolvedUrl);
+        const anyValidUrl = hasAnyValidReferralUrl();
+
+        // Customer view updates (clean, no rep numbers, caps, or internal counters)
+        if (hasValidUrl) {
+          dom.openReferralLinkBtn.href = resolvedUrl;
+          dom.openReferralLinkBtn.classList.remove("opacity-50", "pointer-events-none");
+          dom.customerFallbackNotice.classList.add("hidden");
+          dom.customerHeadline.textContent = "Continue to Revolut Referral";
+          dom.customerSubtext.textContent =
+            "You are being routed to an active Revolut referral invitation. Tap below if you are not redirected automatically.";
+        } else {
+          dom.openReferralLinkBtn.href = "#";
+          dom.openReferralLinkBtn.classList.add("opacity-50", "pointer-events-none");
+          dom.customerFallbackNotice.classList.remove("hidden");
+          dom.customerHeadline.textContent = "Referral Link Unavailable";
+          dom.customerSubtext.textContent = anyValidUrl
+            ? "The current referral slot is not configured with a valid link."
+            : "No valid referral link has been configured yet.";
+        }
+
+        if (!state.organizerUnlocked) {
+          renderCountdownBadge();
+          return;
+        }
+
+        // Organizer-only live metrics and queue board
+        const totalCap = state.accounts.reduce((sum, a) => sum + Math.max(0, Number(a.maxCap) || 0), 0);
+        const isOverflow = allRepsAtCap();
+        const nextScanIdx = getNextScanPreviewIndex();
+
+        dom.headerTotalScans.textContent = String(state.totalScans);
+        dom.headerTotalCap.textContent = String(totalCap);
+
+        dom.activeSlotBadge.textContent = `Scan #${Math.max(1, state.totalScans)} · Rep ${state.activeIndex + 1} of ${state.accounts.length}`;
+        dom.activeAccountName.textContent = activeAccount.name || `Rep ${activeAccount.id}`;
+        dom.activeCapPill.textContent = `${activeAccount.scans} / ${activeAccount.maxCap} Referrals`;
+        dom.activeReferralUrl.textContent = resolvedUrl || "(No valid URL configured)";
+
+        dom.nextRepPreviewLabel.textContent = state.accounts[nextScanIdx]
+          ? `${state.accounts[nextScanIdx].name} (Scan #${state.totalScans + 1})`
+          : "Rep 1";
+
+        dom.redirectStatusText.textContent = isOverflow
+          ? `All 5 reps are at cap. Scan #${Math.max(1, state.totalScans)} routed to ${activeAccount.name} as overflow fallback.`
+          : `Scan #${Math.max(1, state.totalScans)} assigned to ${activeAccount.name}. Sequence follows Rep 1 → 2 → 3 → 4 → 5 → 1 while skipping capped reps.`;
+
+        dom.accountsProgressList.innerHTML = "";
+        state.accounts.forEach((acc, idx) => {
+          const cap = Math.max(1, Number(acc.maxCap) || DEFAULT_CAP);
+          const pct = Math.min(100, Math.round((acc.scans / cap) * 100));
+          const isCurrent = idx === state.activeIndex;
+          const isNext = idx === nextScanIdx && !isCurrent;
+          const isCapped = acc.scans >= Number(acc.maxCap);
+
+          const card = document.createElement("div");
+          card.className = `p-3.5 rounded-2xl border transition cursor-pointer ${
+            isCurrent
+              ? "bg-surfaceElev border-revolutCyan shadow-md shadow-revolutBlue/15"
+              : "bg-canvas/75 border-slate-800 hover:border-slate-700"
+          }`;
+
+          card.innerHTML = `
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-6 h-6 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 ${
+                  isCurrent
+                    ? "bg-revolutBlue text-white"
+                    : isCapped
+                    ? "bg-amber-500/20 text-amber-300"
+                    : "bg-slate-800 text-slate-300"
+                }">${idx + 1}</span>
+                <span class="font-bold text-sm text-white truncate">${escapeHtml(acc.name || `Rep ${acc.id}`)}</span>
+                ${
+                  isCurrent
+                    ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-revolutCyan/20 text-revolutCyan shrink-0">Active</span>'
+                    : ""
+                }
+                ${
+                  isNext
+                    ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-500/15 text-emerald-300 shrink-0">Next Scan</span>'
+                    : ""
+                }
+                ${
+                  isCapped
+                    ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-500/20 text-amber-300 shrink-0">At Cap</span>'
+                    : ""
+                }
+              </div>
+              <span class="text-xs font-bold tabular-nums shrink-0 ${isCapped ? "text-amber-300" : "text-slate-200"}">
+                ${acc.scans} / ${acc.maxCap}
+              </span>
+            </div>
+            <div class="w-full h-2.5 rounded-full bg-slate-800 overflow-hidden">
+              <div
+                class="h-full rounded-full transition-all duration-300 ${
+                  isCapped
+                    ? "bg-amber-400"
+                    : isCurrent
+                    ? "bg-gradient-to-r from-revolutBlue to-revolutCyan"
+                    : "bg-emerald-400/80"
+                }"
+                style="width: ${pct}%"
+              ></div>
+            </div>
+          `;
+
+          card.addEventListener("click", () => {
+            state.activeIndex = idx;
+            state.redirectPaused = true;
+            stopCountdown();
+            saveLocalState();
+            renderAll();
+            renderCountdownBadge();
+            showToast(`Manually selected ${acc.name} (countdown paused).`, "info");
+          });
+
+          dom.accountsProgressList.appendChild(card);
+        });
+
+        dom.allCappedBanner.classList.toggle("hidden", !isOverflow);
+        renderCountdownBadge();
+      }
+
+      function renderConfigRows() {
+        dom.configRowsContainer.innerHTML = "";
+
+        state.accounts.forEach((acc, idx) => {
+          const row = document.createElement("div");
+          row.className = "p-4 rounded-2xl bg-canvas/80 border border-slate-800 grid grid-cols-1 md:grid-cols-12 gap-3 items-center";
+
+          row.innerHTML = `
+            <div class="md:col-span-3">
+              <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                Rep ${idx + 1} Name
+              </label>
+              <input
+                type="text"
+                data-role="name"
+                data-idx="${idx}"
+                value="${escapeHtml(acc.name)}"
+                placeholder="Rep ${idx + 1} Name"
+                class="w-full px-3 py-2 rounded-xl bg-surface border border-slate-700 focus:border-revolutCyan focus:outline-none text-sm text-white"
+              />
+            </div>
+
+            <div class="md:col-span-5">
+              <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                Revolut Referral Link or Code
+              </label>
+              <input
+                type="text"
+                data-role="url"
+                data-idx="${idx}"
+                value="${escapeHtml(acc.referralInput)}"
+                placeholder="https://revolut.com/referral/?referral-code=..."
+                class="w-full px-3 py-2 rounded-xl bg-surface border border-slate-700 focus:border-revolutCyan focus:outline-none text-sm font-mono text-slate-100"
+              />
+            </div>
+
+            <div class="md:col-span-2">
+              <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                Max Cap
+              </label>
+              <input
+                type="number"
+                min="1"
+                max="999"
+                data-role="cap"
+                data-idx="${idx}"
+                value="${Number(acc.maxCap) || DEFAULT_CAP}"
+                class="w-full px-3 py-2 rounded-xl bg-surface border border-slate-700 focus:border-revolutCyan focus:outline-none text-sm font-bold text-white tabular-nums"
+              />
+            </div>
+
+            <div class="md:col-span-2 flex items-end justify-between md:justify-end gap-2 pt-1 md:pt-5">
+              <div class="text-xs text-slate-400 tabular-nums md:hidden">
+                Referrals: <strong class="text-white">${acc.scans}</strong>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-action="dec"
+                  data-idx="${idx}"
+                  title="Decrease referral count"
+                  class="px-2.5 py-2 rounded-xl bg-surfaceElev hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition cursor-pointer"
+                >
+                  -1
+                </button>
+                <button
+                  type="button"
+                  data-action="inc"
+                  data-idx="${idx}"
+                  title="Increase referral count"
+                  class="px-2.5 py-2 rounded-xl bg-surfaceElev hover:bg-slate-700 text-emerald-300 border border-slate-700 text-xs font-bold transition cursor-pointer"
+                >
+                  +1
+                </button>
+              </div>
+            </div>
+          `;
+
+          dom.configRowsContainer.appendChild(row);
+        });
+
+        dom.configRowsContainer.querySelectorAll("input").forEach((input) => {
+          input.addEventListener("input", (e) => {
+            const idx = Number(e.target.getAttribute("data-idx"));
+            const role = e.target.getAttribute("data-role");
+            const targetAcc = state.accounts[idx];
+            if (!targetAcc) return;
+
+            if (role === "name") {
+              targetAcc.name = e.target.value;
+              saveLocalState();
+              renderLiveStageAndBoard();
+            } else if (role === "url") {
+              targetAcc.referralInput = e.target.value;
+              saveLocalState();
+              renderLiveStageAndBoard();
+            } else if (role === "cap") {
+              targetAcc.maxCap = Math.max(1, parseInt(e.target.value, 10) || DEFAULT_CAP);
+              saveLocalState();
+              renderLiveStageAndBoard();
+            }
+          });
+        });
+
+        dom.configRowsContainer.querySelectorAll("button[data-action]").forEach((btn) => {
+          btn.addEventListener("click", async (e) => {
+            const idx = Number(e.currentTarget.getAttribute("data-idx"));
+            const action = e.currentTarget.getAttribute("data-action");
+            const targetAcc = state.accounts[idx];
+            if (!targetAcc) return;
+
+            if (action === "inc") {
+              targetAcc.scans += 1;
+            } else if (action === "dec") {
+              targetAcc.scans = Math.max(0, targetAcc.scans - 1);
+            }
+
+            saveLocalState();
+            renderLiveStageAndBoard();
+            renderConfigRows();
+            await syncCountsToBackendIfConfigured();
+          });
+        });
+      }
+
+      function renderQrIntoElement(containerEl, textValue, pixelSize) {
+        if (!containerEl) return;
+        containerEl.innerHTML = "";
+        const safeText = (textValue || "https://example.com/event-qr/").trim();
+
+        try {
+          if (typeof window.QRCode === "function") {
+            new window.QRCode(containerEl, {
+              text: safeText,
+              width: pixelSize,
+              height: pixelSize,
+              colorDark: "#090D16",
+              colorLight: "#FFFFFF",
+              correctLevel: window.QRCode.CorrectLevel.M,
+            });
+          } else {
+            containerEl.innerHTML = `<div class="p-4 text-xs font-mono text-slate-900 break-all">${escapeHtml(safeText)}</div>`;
+          }
+        } catch (err) {
+          console.error("QR render failed:", err);
+          containerEl.innerHTML = `<div class="p-4 text-xs text-rose-700 font-semibold">QR generation error</div>`;
+        }
+      }
+
+      function renderFlyerQrSection() {
+        if (!state.organizerUnlocked) return;
+        const cleanDefault = getCleanPublicUrl();
+        const urlToEncode = (state.rotaterUrl || cleanDefault || "https://example.com/event-qr/").trim();
+        dom.flyerUrlCaption.textContent = urlToEncode;
+        dom.urlEnvironmentWarning.classList.toggle("hidden", !isNonPublicOrPreviewUrl(urlToEncode));
+        renderQrIntoElement(dom.flyerQrContainer, urlToEncode, 180);
+      }
+
+      function handleDownloadQrPng() {
+        try {
+          const canvas = dom.flyerQrContainer.querySelector("canvas");
+          const img = dom.flyerQrContainer.querySelector("img");
+          const link = document.createElement("a");
+          link.download = "revolut-main-flyer-qr.png";
+
+          if (canvas && typeof canvas.toDataURL === "function") {
+            link.href = canvas.toDataURL("image/png");
+            link.click();
+            showToast("Downloaded static Main QR as PNG.", "success");
+          } else if (img && img.src) {
+            link.href = img.src;
+            link.click();
+            showToast("Downloaded static Main QR as PNG.", "success");
+          } else {
+            showToast("QR image is not ready yet.", "warn");
+          }
+        } catch (err) {
+          console.error("PNG download error:", err);
+          showToast("Could not download PNG in this browser context.", "warn");
+        }
+      }
+
+      function handleDownloadQrSvg() {
+        try {
+          const canvas = dom.flyerQrContainer.querySelector("canvas");
+          if (!canvas) {
+            showToast("QR canvas not available for SVG export.", "warn");
+            return;
+          }
+          const ctx = canvas.getContext("2d");
+          const size = canvas.width;
+          const imgData = ctx.getImageData(0, 0, size, size).data;
+
+          const step = Math.max(1, Math.round(size / 37));
+          let rects = "";
+          for (let y = 0; y < size; y += step) {
+            for (let x = 0; x < size; x += step) {
+              const cx = Math.min(size - 1, x + Math.floor(step / 2));
+              const cy = Math.min(size - 1, y + Math.floor(step / 2));
+              const idx = (cy * size + cx) * 4;
+              const isDark = imgData[idx] < 128 && imgData[idx + 1] < 128 && imgData[idx + 2] < 128;
+              if (isDark) {
+                rects += `<rect x="${x}" y="${y}" width="${step}" height="${step}" fill="#090D16"/>`;
+              }
+            }
+          }
+
+          const svgContent = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}">\n  <rect width="100%" height="100%" fill="#FFFFFF"/>\n  ${rects}\n</svg>`;
+          const blob = new Blob([svgContent], { type: "image/svg+xml;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = "revolut-main-flyer-qr.svg";
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showToast("Downloaded static Main QR as SVG.", "success");
+        } catch (err) {
+          console.error("SVG export error:", err);
+          showToast("Could not generate SVG export.", "warn");
+        }
+      }
+
+      function renderAll() {
+        renderModeVisibility();
+        if (state.organizerUnlocked) {
+          renderSyncBannerAndPill();
+        }
+        renderLiveStageAndBoard();
+        renderFlyerQrSection();
+      }
+
+      function openPasscodeModal() {
+        if (state.organizerUnlocked) {
+          showToast("Organizer View is already unlocked.", "info");
+          return;
+        }
+        dom.passcodeAttemptInput.value = "";
+        dom.passcodeErrorMsg.classList.add("hidden");
+        dom.passcodeModal.classList.remove("hidden");
+        dom.passcodeModal.classList.add("flex");
+        setTimeout(() => dom.passcodeAttemptInput.focus(), 50);
+      }
+
+      function closePasscodeModal() {
+        dom.passcodeModal.classList.add("hidden");
+        dom.passcodeModal.classList.remove("flex");
+        dom.passcodeErrorMsg.classList.add("hidden");
+      }
+
+      function unlockOrganizerView() {
+        state.organizerUnlocked = true;
+        state.redirectPaused = true;
+        stopCountdown();
+        dom.organizerPasscodeInput.value = state.passcode;
+        dom.rotaterHostUrlInput.value = state.rotaterUrl || getCleanPublicUrl();
+        closePasscodeModal();
+        renderAll();
+        renderConfigRows();
+        showToast("Organizer View unlocked.", "success");
+      }
+
+      function lockOrganizerView() {
+        state.organizerUnlocked = false;
+        state.redirectPaused = false;
+        renderAll();
+        startCountdownIfEnabled();
+        showToast("Locked back to customer view.", "info");
+      }
+
+      function openBackendModal() {
+        dom.jsonbinIdInput.value = state.jsonbinBinId;
+        dom.jsonbinKeyInput.value = state.jsonbinMasterKey;
+        dom.modalDemoSharedToggle.checked = state.demoSharedMode;
+        dom.backendModal.classList.remove("hidden");
+        dom.backendModal.classList.add("flex");
+      }
+
+      function closeBackendModal() {
+        dom.backendModal.classList.add("hidden");
+        dom.backendModal.classList.remove("flex");
+      }
+
+      async function handleSimulateScan() {
+        stopCountdown();
+        state.redirectPaused = false;
+        await recordEventScanAndSelectRep({ countTowardRep: true, announce: true });
+        renderAll();
+        renderConfigRows();
+        startCountdownIfEnabled();
+      }
+
+      async function handleIncrementCurrentOnly() {
+        const activeRep = state.accounts[state.activeIndex];
+        if (!activeRep) return;
+        activeRep.scans += 1;
+        saveLocalState();
+        renderAll();
+        renderConfigRows();
+        await syncCountsToBackendIfConfigured();
+        showToast(`+1 referral logged on ${activeRep.name} (${activeRep.scans}/${activeRep.maxCap}).`, "success");
+      }
+
+      async function handleResetCounters() {
+        stopCountdown();
+        state.accounts.forEach((acc) => {
+          acc.scans = 0;
+        });
+        state.activeIndex = 0;
+        state.totalScans = 0;
+        state.redirectPaused = true;
+        saveLocalState();
+        renderAll();
+        renderConfigRows();
+        await syncCountsToBackendIfConfigured();
+        showToast("Event scan counter reset to 0 and set to Rep 1.", "info");
+      }
+
+      function syncDemoModeToggles(enabled) {
+        state.demoSharedMode = Boolean(enabled);
+        dom.demoSharedModeToggle.checked = state.demoSharedMode;
+        dom.modalDemoSharedToggle.checked = state.demoSharedMode;
+        saveLocalState();
+        renderSyncBannerAndPill();
+      }
+
+      async function init() {
+        loadLocalState();
+        const cleanDefaultUrl = getCleanPublicUrl();
+        if (!state.rotaterUrl || /[?&]admin=1\b/i.test(state.rotaterUrl)) {
+          state.rotaterUrl = cleanDefaultUrl;
+        }
+
+        // When loaded via a scan/visit, increment scan counter and select next rep (1..5 -> 1)
+        await recordEventScanAndSelectRep({ countTowardRep: true, announce: false });
+
+        dom.rotaterHostUrlInput.value = state.rotaterUrl;
+        dom.organizerPasscodeInput.value = state.passcode;
+        dom.autoRedirectToggle.checked = state.autoRedirect;
+        dom.demoSharedModeToggle.checked = state.demoSharedMode;
+        dom.modalDemoSharedToggle.checked = state.demoSharedMode;
+
+        dom.simulateScanBtn.addEventListener("click", handleSimulateScan);
+        dom.logScanCurrentBtn.addEventListener("click", handleIncrementCurrentOnly);
+        dom.resetAllBtn.addEventListener("click", handleResetCounters);
+
+        dom.openPasscodeModalBtn.addEventListener("click", openPasscodeModal);
+        dom.closePasscodeModalBtn.addEventListener("click", closePasscodeModal);
+        dom.lockOrganizerBtn.addEventListener("click", lockOrganizerView);
+
+        dom.passcodeModal.addEventListener("click", (e) => {
+          if (e.target === dom.passcodeModal) {
+            closePasscodeModal();
+          }
+        });
+
+        dom.passcodeForm.addEventListener("submit", (e) => {
+          e.preventDefault();
+          const entered = (dom.passcodeAttemptInput.value || "").trim();
+          if (entered === state.passcode) {
+            unlockOrganizerView();
+          } else {
+            dom.passcodeErrorMsg.classList.remove("hidden");
+          }
+        });
+
+        dom.savePasscodeBtn.addEventListener("click", () => {
+          const updated = (dom.organizerPasscodeInput.value || "").trim();
+          if (!updated) {
+            showToast("Passcode cannot be empty.", "warn");
+            return;
+          }
+          state.passcode = updated;
+          saveLocalState();
+          showToast("Updated organizer unlock passcode.", "success");
+        });
+
+        dom.copyActiveUrlBtn.addEventListener("click", () => {
+          const acc = state.accounts[state.activeIndex];
+          const url = resolveReferralUrl(acc && acc.referralInput);
+          if (!url) {
+            showToast("No referral URL configured for this slot.", "warn");
+            return;
+          }
+          copyToClipboard(url, `Copied ${acc.name} referral link!`);
+        });
+
+        dom.openReferralLinkBtn.addEventListener("click", (e) => {
+          const acc = state.accounts[state.activeIndex];
+          const url = resolveReferralUrl(acc && acc.referralInput);
+          if (!/^https?:\/\//i.test(url)) {
+            e.preventDefault();
+            showToast("No valid referral link available right now.", "warn");
+            return;
+          }
+          stopCountdown();
+          if (state.organizerUnlocked && acc) {
+            showToast(`Opening ${acc.name}'s referral link...`, "info");
+          }
+        });
+
+        dom.autoRedirectToggle.addEventListener("change", (e) => {
+          state.autoRedirect = Boolean(e.target.checked);
+          state.redirectPaused = false;
+          saveLocalState();
+          startCountdownIfEnabled();
+          showToast(
+            state.autoRedirect
+              ? `Auto-redirect ON (${REDIRECT_DELAY_SECONDS}s countdown).`
+              : "Auto-redirect OFF.",
+            "info"
+          );
+        });
+
+        dom.cancelRedirectBtn.addEventListener("click", () => {
+          if (!state.autoRedirect) {
+            state.autoRedirect = true;
+            state.redirectPaused = false;
+            dom.autoRedirectToggle.checked = true;
+            saveLocalState();
+            startCountdownIfEnabled();
+            return;
+          }
+          state.redirectPaused = !state.redirectPaused;
+          if (!state.redirectPaused) {
+            startCountdownIfEnabled();
+          } else {
+            stopCountdown();
+            renderCountdownBadge();
+          }
+        });
+
+        dom.demoSharedModeToggle.addEventListener("change", (e) => {
+          syncDemoModeToggles(e.target.checked);
+          showToast(
+            state.demoSharedMode ? "Demo Shared Mode enabled." : "Demo Shared Mode disabled.",
+            "info"
+          );
+        });
+
+        dom.modalDemoSharedToggle.addEventListener("change", (e) => {
+          syncDemoModeToggles(e.target.checked);
+        });
+
+        dom.openBackendModalBtn.addEventListener("click", openBackendModal);
+        dom.openBackendModalBtnSecondary.addEventListener("click", openBackendModal);
+        dom.bannerConfigureSyncBtn.addEventListener("click", openBackendModal);
+        dom.closeBackendModalBtn.addEventListener("click", closeBackendModal);
+
+        dom.backendModal.addEventListener("click", (e) => {
+          if (e.target === dom.backendModal) {
+            closeBackendModal();
+          }
+        });
+
+        dom.testJsonbinBtn.addEventListener("click", async () => {
+          const binId = dom.jsonbinIdInput.value.trim();
+          const masterKey = dom.jsonbinKeyInput.value.trim();
+          if (!binId || !masterKey) {
+            showToast("Enter both a JSONBin Bin ID and X-Master-Key first.", "warn");
+            return;
+          }
+          try {
+            const res = await fetch(`${JSONBIN_BASE_URL}/${encodeURIComponent(binId)}/latest`, {
+              method: "GET",
+              headers: {
+                "X-Master-Key": masterKey,
+                "X-Bin-Meta": "false",
+              },
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            showToast("JSONBin connection successful!", "success");
+          } catch (err) {
+            showToast(`JSONBin test failed: ${err.message}`, "warn");
+          }
+        });
+
+        dom.saveBackendConfigBtn.addEventListener("click", async () => {
+          state.jsonbinBinId = dom.jsonbinIdInput.value.trim();
+          state.jsonbinMasterKey = dom.jsonbinKeyInput.value.trim();
+          state.demoSharedMode = Boolean(dom.modalDemoSharedToggle.checked);
+          dom.demoSharedModeToggle.checked = state.demoSharedMode;
+          saveLocalState();
+          await syncCountsToBackendIfConfigured();
+          renderAll();
+          closeBackendModal();
+          showToast("Saved shared backend settings.", "success");
+        });
+
+        dom.setAllCap10Btn.addEventListener("click", () => {
+          state.accounts.forEach((a) => {
+            a.maxCap = DEFAULT_CAP;
+          });
+          saveLocalState();
+          renderConfigRows();
+          renderAll();
+          showToast("All 5 reps set to max referral cap of 10.", "success");
+        });
+
+        dom.rotaterHostUrlInput.addEventListener("input", (e) => {
+          state.rotaterUrl = e.target.value;
+          saveLocalState();
+          renderFlyerQrSection();
+        });
+
+        dom.useCurrentOriginBtn.addEventListener("click", () => {
+          const cleanHref = getCleanPublicUrl();
+          state.rotaterUrl = cleanHref;
+          dom.rotaterHostUrlInput.value = cleanHref;
+          saveLocalState();
+          renderFlyerQrSection();
+          showToast("Updated Static Flyer QR URL to clean public page URL.", "info");
+        });
+
+        dom.downloadQrPngBtn.addEventListener("click", handleDownloadQrPng);
+        dom.downloadQrSvgBtn.addEventListener("click", handleDownloadQrSvg);
+        dom.printFlyerBtn.addEventListener("click", () => {
+          window.print();
+        });
+
+        renderAll();
+
+        // If ?admin=1 is present in the URL, prompt for passcode without unlocking by default
+        try {
+          const params = new URLSearchParams(window.location.search);
+          if (params.get("admin") === "1" && !state.organizerUnlocked) {
+            openPasscodeModal();
+          }
+        } catch (err) {
+          console.warn("Unable to inspect query params:", err);
+        }
+
+        if (!state.organizerUnlocked) {
+          startCountdownIfEnabled();
+        }
+      }
+        });
+
+        dom.demoSharedModeToggle.addEventListener("change", (e) => {
+          syncDemoModeToggles(e.target.checked);
+          showToast(
+            state.demoSharedMode ? "Demo Shared Mode enabled." : "Demo Shared Mode disabled.",
+            "info"
+          );
+        });
+
+        dom.modalDemoSharedToggle.addEventListener("change", (e) => {
+          syncDemoModeToggles(e.target.checked);
+        });
+
+        dom.openBackendModalBtn.addEventListener("click", openBackendModal);
+        dom.openBackendModalBtnSecondary.addEventListener("click", openBackendModal);
+        dom.bannerConfigureSyncBtn.addEventListener("click", openBackendModal);
+        dom.closeBackendModalBtn.addEventListener("click", closeBackendModal);
+
+        dom.backendModal.addEventListener("click", (e) => {
+          if (e.target === dom.backendModal) {
+            closeBackendModal();
+          }
+        });
+
+        dom.testJsonbinBtn.addEventListener("click", async () => {
+          const binId = dom.jsonbinIdInput.value.trim();
+          const masterKey = dom.jsonbinKeyInput.value.trim();
+          if (!binId || !masterKey) {
+            showToast("Enter both a JSONBin Bin ID and X-Master-Key first.", "warn");
+            return;
+          }
+          try {
+            const res = await fetch(`${JSONBIN_BASE_URL}/${encodeURIComponent(binId)}/latest`, {
+              method: "GET",
+              headers: {
+                "X-Master-Key": masterKey,
+                "X-Bin-Meta": "false",
+              },
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            showToast("JSONBin connection successful!", "success");
+          } catch (err) {
+            showToast(`JSONBin test failed: ${err.message}`, "warn");
+          }
+        });
+
+        dom.saveBackendConfigBtn.addEventListener("click", async () => {
+          state.jsonbinBinId = dom.jsonbinIdInput.value.trim();
+          state.jsonbinMasterKey = dom.jsonbinKeyInput.value.trim();
+          state.demoSharedMode = Boolean(dom.modalDemoSharedToggle.checked);
+          dom.demoSharedModeToggle.checked = state.demoSharedMode;
+          saveLocalState();
+          await syncCountsToBackendIfConfigured();
+          renderAll();
+          closeBackendModal();
+          showToast("Saved shared backend settings.", "success");
+        });
+
+        dom.setAllCap10Btn.addEventListener("click", () => {
+          state.accounts.forEach((a) => {
+            a.maxCap = DEFAULT_CAP;
+          });
+          saveLocalState();
+          renderConfigRows();
+          renderAll();
+          showToast("All 5 reps set to max referral cap of 10.", "success");
+        });
+
+        dom.rotaterHostUrlInput.addEventListener("input", (e) => {
+          state.rotaterUrl = e.target.value;
+          saveLocalState();
+          renderFlyerQrSection();
+        });
+
+        dom.useCurrentOriginBtn.addEventListener("click", () => {
+          const currentHref = window.location.href;
+          state.rotaterUrl = currentHref;
+          dom.rotaterHostUrlInput.value = currentHref;
+          saveLocalState();
+          renderFlyerQrSection();
+          showToast("Updated Static Flyer QR URL to current page URL.", "info");
+        });
+
+        dom.downloadQrPngBtn.addEventListener("click", handleDownloadQrPng);
+        dom.downloadQrSvgBtn.addEventListener("click", handleDownloadQrSvg);
+        dom.printFlyerBtn.addEventListener("click", () => {
+          window.print();
+        });
+
+        renderConfigRows();
+        renderAll();
+        startCountdownIfEnabled();
+      }
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", init);
+      } else {
+        init();
+      }
+    })();
+  </script>
+</body>
+</html>
